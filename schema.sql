@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS pacientes (
     carimbo_data_hora TEXT,
     prontuario_num TEXT UNIQUE,
     nome TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Ativo',
     endereco TEXT,
     responsavel_1 TEXT,
     telefone_1 TEXT,
@@ -45,5 +46,6 @@ CREATE TABLE IF NOT EXISTS pacientes_excluidos (
 CREATE INDEX IF NOT EXISTS idx_pacientes_prontuario ON pacientes(prontuario_num);
 CREATE INDEX IF NOT EXISTS idx_pacientes_nome ON pacientes(nome);
 CREATE INDEX IF NOT EXISTS idx_pacientes_cpf ON pacientes(cpf);
+CREATE INDEX IF NOT EXISTS idx_pacientes_status ON pacientes(status);
 CREATE INDEX IF NOT EXISTS idx_excluidos_prontuario ON pacientes_excluidos(prontuario_num);
 CREATE INDEX IF NOT EXISTS idx_excluidos_cpf ON pacientes_excluidos(cpf);

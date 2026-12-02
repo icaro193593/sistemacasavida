@@ -72,7 +72,8 @@
     <div class="tabela-container tabela-planilha-container" id="container-tabela-assistidos">
         <table class="tabela tabela-planilha"
                id="tabela-assistidos"
-               data-url-editar-lote="{{ url_for('pacientes.editar_lote') }}">
+               data-url-editar-lote="{{ url_for('pacientes.editar_lote') }}"
+               data-status-opcoes="{{ status_opcoes|join(',') }}">
             <thead>
                 <tr>
                     {% for col_key, col_label, _ in colunas_planilha %}
@@ -103,12 +104,16 @@
                     {% for p in pacientes %}
                     <tr data-paciente-id="{{ p.id }}" data-paciente-nome="{{ p.nome }}" data-paciente-prontuario="{{ p.prontuario_num or '' }}">
                         {% for col_key, col_label, editavel in colunas_planilha %}
+                        {% set valor_original = (p[col_key] or 'Ativo') if col_key == 'status' else (p[col_key] or '') %}
                         <td data-campo="{{ col_key }}"
-                            {% if editavel %}data-editavel="true" data-label="{{ col_label }}" data-original="{{ p[col_key] or '' }}"{% endif %}>
+                            {% if editavel %}data-editavel="true" data-label="{{ col_label }}" data-original="{{ valor_original }}"{% endif %}>
                             {% if col_key == 'prontuario_num' %}
                                 <code class="celula-prontuario">{{ p.prontuario_num or '-' }}</code>
                             {% elif col_key == 'nome' %}
                                 <strong>{{ p.nome }}</strong>
+                            {% elif col_key == 'status' %}
+                                {% set status_atual = p.status or 'Ativo' %}
+                                <span class="badge badge-status-{{ status_atual|lower }}">{{ status_atual }}</span>
                             {% else %}
                                 {{ p[col_key] or '-' }}
                             {% endif %}
@@ -123,7 +128,7 @@
                     {% endfor %}
                 {% else %}
                     <tr>
-                        <td colspan="14" style="text-align: center; padding: 2.5rem; color: var(--cor-texto-mutado);">
+                        <td colspan="{{ colunas_planilha|length + 1 }}" style="text-align: center; padding: 2.5rem; color: var(--cor-texto-mutado);">
                             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom: 0.5rem; opacity: 0.5;"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                             <p style="font-weight: 500;">Nenhum assistido encontrado com os filtros informados.</p>
                             <a href="{{ url_for('pacientes.novo') }}" class="btn btn-primario btn-sm" style="margin-top: 0.75rem;">Cadastrar Novo Assistido</a>

@@ -27,7 +27,17 @@
 
                 <div class="form-grupo col-span-2">
                     <label for="nome" class="form-label">Nome <span class="obrigatorio">*</span></label>
-                    <input type="text" id="nome" name="nome" class="form-controle" required autofocus placeholder="Nome completo do assistido">
+                    <input type="text" id="nome" name="nome" class="form-controle" required autofocus value="{{ dados.get('nome', '') }}" placeholder="Nome completo do assistido">
+                </div>
+
+                <div class="form-grupo">
+                    <label for="status" class="form-label">Status</label>
+                    {% set status_selecionado = dados.get('status') or 'Ativo' %}
+                    <select id="status" name="status" class="form-controle">
+                        {% for opcao in status_opcoes %}
+                        <option value="{{ opcao }}" {% if status_selecionado == opcao %}selected{% endif %}>{{ opcao }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
 
                 <div class="form-grupo col-span-full">

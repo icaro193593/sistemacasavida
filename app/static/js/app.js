@@ -249,10 +249,15 @@ document.addEventListener('DOMContentLoaded', function () {
         var modoEdicaoAtivo = false;
         var payloadPendente = null;
         var CAMPOS_LARGOS = ['nome', 'endereco', 'obs'];
+        var statusOpcoesAttr = (tabelaAssistidos.getAttribute('data-status-opcoes') || '').trim();
+        var STATUS_OPCOES = statusOpcoesAttr
+            ? statusOpcoesAttr.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+            : ['Ativo', 'Inativo', 'Falecido'];
 
         function normalizarValor(campo, valor) {
             var texto = String(valor || '').trim();
             if (campo === 'cpf') return formatarCpf(texto);
+            if (campo === 'status') return texto || 'Ativo';
             return texto;
         }
 
@@ -263,6 +268,21 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         function criarInputCelula(campo, valor, placeholder) {
+            if (campo === 'status') {
+                var select = document.createElement('select');
+                select.className = 'input-celula input-celula-select';
+                var valorAtual = valor || 'Ativo';
+                STATUS_OPCOES.forEach(function (opcao) {
+                    var opt = document.createElement('option');
+                    opt.value = opcao;
+                    opt.textContent = opcao;
+                    if (opcao === valorAtual) {
+                        opt.selected = true;
+                    }
+                    select.appendChild(opt);
+                });
+                return select;
+            }
             var input = document.createElement('input');
             input.type = 'text';
             input.className = 'input-celula' + (CAMPOS_LARGOS.indexOf(campo) !== -1 ? ' input-celula-largo' : '');
@@ -365,7 +385,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 var input = criarInputCelula(campo, valorInicial, placeholder);
                 input.setAttribute('aria-label', label);
 
-                input.addEventListener('input', function () {
+                var aoAlterarCelula = function () {
                     if (campo === 'cpf') {
                         input.value = formatarCpf(input.value);
                     }
@@ -375,7 +395,11 @@ document.addEventListener('DOMContentLoaded', function () {
                         atualizarEstadoCelula(td, tr);
                         atualizarContadorAlteracoes();
                     }
-                });
+                };
+                input.addEventListener('input', aoAlterarCelula);
+                if (input.tagName === 'SELECT') {
+                    input.addEventListener('change', aoAlterarCelula);
+                }
                 td.appendChild(input);
 
                 if (campo === 'prontuario_num') {

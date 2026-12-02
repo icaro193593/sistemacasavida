@@ -49,7 +49,7 @@ class TestCasaVida(unittest.TestCase):
             except Exception:
                 pass
 
-    def test_01_db_init_schema_13_colunas(self):
+    def test_01_db_init_schema_14_colunas(self):
         with self.app.app_context():
             db = get_db()
             tabelas = {
@@ -68,14 +68,14 @@ class TestCasaVida(unittest.TestCase):
         self.assertNotIn('usuarios', tabelas)
 
         for col in (
-            'carimbo_data_hora', 'prontuario_num', 'nome', 'endereco',
+            'carimbo_data_hora', 'prontuario_num', 'nome', 'status', 'endereco',
             'responsavel_1', 'telefone_1', 'responsavel_2', 'telefone_2',
             'telefone_3', 'dn', 'identidade', 'cpf', 'obs',
         ):
             self.assertIn(col, colunas_pacientes)
         self.assertNotIn('status_instituto', colunas_pacientes)
         self.assertNotIn('diagnostico', colunas_pacientes)
-        print("[PASS] Teste 01: Banco inicializado com schema exato das 13 colunas da planilha.")
+        print("[PASS] Teste 01: Banco inicializado com schema exato das 14 colunas da planilha (incluindo Status).")
 
     def test_02_acesso_direto_navbar_e_layout_planilha(self):
         self.assertEqual(self.client.get('/auth/login').status_code, 404)
@@ -110,15 +110,14 @@ class TestCasaVida(unittest.TestCase):
             'grid-stats',
             'Diagnóstico Oncológico',
             'Bairro / Cidade',
-            '<th>Status</th>',
             '<th>Ações</th>',
             'Ver Prontuário',
         ):
             self.assertNotIn(removido, html)
 
-        # Cabeçalhos exatos das 13 colunas reais da planilha (ordenáveis e arrastáveis)
+        # Cabeçalhos exatos das 14 colunas reais da planilha (ordenáveis e arrastáveis)
         colunas_esperadas = (
-            'Prontuário', 'Nome', 'Endereço', 'Responsável 1', 'Telefone 1',
+            'Prontuário', 'Nome', 'Status', 'Endereço', 'Responsável 1', 'Telefone 1',
             'Responsável 2', 'Telefone 2', 'Telefone 3', 'DN', 'ID', 'CPF',
             'Obs', 'Carimbo de data/hora',
         )
@@ -129,15 +128,15 @@ class TestCasaVida(unittest.TestCase):
         self.assertIn('name="operador"', html)
         self.assertIn('col-editar-fixa', html)
 
-        # Select de busca com "Todas as colunas" + 13 colunas = 14 opções
+        # Select de busca com "Todas as colunas" + 14 colunas = 15 opções
         inicio_select = html.find('<select name="coluna"')
         fim_select = html.find('</select>', inicio_select)
         bloco_select = html[inicio_select:fim_select]
-        self.assertEqual(bloco_select.count('<option '), 14)
+        self.assertEqual(bloco_select.count('<option '), 15)
         for col in colunas_esperadas:
             self.assertIn(col, bloco_select)
 
-        print("[PASS] Teste 02: Layout da planilha com 13 colunas reais, sem Ações/Status e filtros validado.")
+        print("[PASS] Teste 02: Layout da planilha com 14 colunas reais (incluindo Status) e filtros validado.")
 
     def test_03_cadastrar_paciente_12_campos(self):
         resp = self.client.post('/novo', data={
@@ -319,13 +318,13 @@ class TestCasaVida(unittest.TestCase):
         r_csv = self.client.get('/exportar')
         self.assertEqual(r_csv.status_code, 200)
         csv_txt = r_csv.data.decode('utf-8-sig')
-        self.assertIn('Carimbo de data/hora;Prontuário;Nome;Endereço;Responsável 1;Telefone 1;Responsável 2;Telefone 2;Telefone 3;DN;ID;CPF;Obs', csv_txt)
+        self.assertIn('Carimbo de data/hora;Prontuário;Nome;Status;Endereço;Responsável 1;Telefone 1;Responsável 2;Telefone 2;Telefone 3;DN;ID;CPF;Obs', csv_txt)
         self.assertIn('João da Silva Teste', csv_txt)
 
         r_bkp = self.client.get('/backup/')
         self.assertEqual(r_bkp.status_code, 200)
         self.assertIn('Backups do Banco de Dados', r_bkp.get_data(as_text=True))
-        print("[PASS] Teste 07: Logs, exportação CSV 13 colunas e backups validados.")
+        print("[PASS] Teste 07: Logs, exportação CSV 14 colunas e backups validados.")
 
     def test_08_ordenacao_filtro_matematico_e_exportacao_sincronizada(self):
         # Filtro comparativo de data: DN > 1970 (deve pegar Maria 1982, não João 1970)
@@ -897,6 +896,107 @@ class TestCasaVida(unittest.TestCase):
                     self.assertIn(esperado, linha_html)
 
         print("[PASS] Teste 15: listar_backups() e GET /backup/ com contagem de registros e tolerância a inválidos validados.")
+
+    def test_16_coluna_status_migracao_e_validacao(self):
+        # 1) Simula banco legado (sem coluna status) e valida migração automática preservando registros como 'Ativo'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_legado = os.path.join(tmpdir, 'legado.db')
+            conn = sqlite3.connect(db_legado)
+            try:
+                conn.executescript("""
+                    CREATE TABLE pacientes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        carimbo_data_hora TEXT,
+                        prontuario_num TEXT UNIQUE,
+                        nome TEXT NOT NULL,
+                        endereco TEXT,
+                        responsavel_1 TEXT,
+                        telefone_1 TEXT,
+                        responsavel_2 TEXT,
+                        telefone_2 TEXT,
+                        telefone_3 TEXT,
+                        dn TEXT,
+                        identidade TEXT,
+                        cpf TEXT UNIQUE,
+                        obs TEXT,
+                        criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+                for i in range(1, 6):
+                    conn.execute(
+                        "INSERT INTO pacientes (prontuario_num, nome) VALUES (?, ?)",
+                        (f"LEG-{i}", f"Assistido Legado {i}"),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+
+            init_db(db_legado)
+
+            conn = sqlite3.connect(db_legado)
+            conn.row_factory = sqlite3.Row
+            try:
+                cols = {r['name'] for r in conn.execute("PRAGMA table_info(pacientes)").fetchall()}
+                self.assertIn('status', cols)
+                rows = conn.execute("SELECT nome, status FROM pacientes ORDER BY id").fetchall()
+                self.assertEqual(len(rows), 5)
+                self.assertTrue(all(r['status'] == 'Ativo' for r in rows))
+            finally:
+                conn.close()
+
+        # 2) Cadastro com status padrão e com Inativo / Falecido
+        r_inativo = self.client.post('/novo', data={
+            'prontuario_num': '6001',
+            'nome': 'Carlos Inativo Teste',
+            'status': 'Inativo',
+        }, follow_redirects=True)
+        self.assertEqual(r_inativo.status_code, 200)
+
+        r_falecido = self.client.post('/novo', data={
+            'prontuario_num': '6002',
+            'nome': 'José Falecido Teste',
+            'status': 'Falecido',
+        }, follow_redirects=True)
+        self.assertEqual(r_falecido.status_code, 200)
+
+        with self.app.app_context():
+            db = get_db()
+            p_in = db.execute("SELECT id, status FROM pacientes WHERE prontuario_num = '6001'").fetchone()
+            p_fa = db.execute("SELECT id, status FROM pacientes WHERE prontuario_num = '6002'").fetchone()
+            self.assertEqual(p_in['status'], 'Inativo')
+            self.assertEqual(p_fa['status'], 'Falecido')
+            pid_in = p_in['id']
+
+        # 3) Filtro por coluna status
+        r_f_in = self.client.get('/', query_string={'busca': 'Inativo', 'coluna': 'status', 'operador': 'igual'})
+        html_f_in = r_f_in.get_data(as_text=True)
+        self.assertIn('Carlos Inativo Teste', html_f_in)
+        self.assertNotIn('José Falecido Teste', html_f_in)
+
+        # 4) Edição em lote: aceita válido e rejeita inválido
+        r_lote_err = self.client.post('/editar-lote', json={
+            'alteracoes': [{'id': pid_in, 'campos': {'status': 'Desconhecido'}}],
+            'exclusoes': [],
+        })
+        self.assertEqual(r_lote_err.status_code, 400)
+        self.assertFalse(r_lote_err.get_json()['ok'])
+
+        r_lote_ok = self.client.post('/editar-lote', json={
+            'alteracoes': [{'id': pid_in, 'campos': {'status': 'Falecido'}}],
+            'exclusoes': [],
+        })
+        self.assertEqual(r_lote_ok.status_code, 200)
+        self.assertTrue(r_lote_ok.get_json()['ok'])
+
+        with self.app.app_context():
+            db = get_db()
+            self.assertEqual(
+                db.execute("SELECT status FROM pacientes WHERE id = ?", (pid_in,)).fetchone()['status'],
+                'Falecido',
+            )
+
+        print("[PASS] Teste 16: Migração de banco legado (padrão 'Ativo'), filtro, cadastro e validação da coluna Status validados.")
 
 
 if __name__ == '__main__':

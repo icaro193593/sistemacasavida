@@ -697,10 +697,23 @@ body {
 }
 
 .tabela-planilha td[data-campo="prontuario_num"],
+.tabela-planilha td[data-campo="status"],
 .tabela-planilha td[data-campo="dn"],
 .tabela-planilha td[data-campo="cpf"],
 .tabela-planilha td[data-campo="carimbo_data_hora"] {
   white-space: nowrap;
+}
+
+.tabela-planilha th[data-col-key="status"],
+.tabela-planilha td[data-campo="status"] {
+  width: 112px;
+  min-width: 102px;
+  text-align: center;
+}
+
+.tabela-modo-edicao td[data-campo="status"] .input-celula {
+  min-width: 96px;
+  padding: 0.35rem 0.45rem;
 }
 
 .tabela-planilha th[data-col-key="prontuario_num"],
@@ -770,9 +783,20 @@ body {
   white-space: nowrap;
 }
 
-.badge-ativo {
+.badge-ativo,
+.badge-status-ativo {
   background-color: var(--cor-sucesso-bg);
   color: var(--cor-sucesso-texto);
+}
+
+.badge-status-inativo {
+  background-color: var(--cor-aviso-bg);
+  color: var(--cor-aviso-texto);
+}
+
+.badge-status-falecido {
+  background-color: #e2e8f0;
+  color: #334155;
 }
 
 .badge-espera {

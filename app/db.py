@@ -77,6 +77,21 @@ def close_db(e=None):
     if db is not None:
         db.close()
 
+def _executar_migracoes(db):
+    """Aplica migrações idempotentes em bancos já existentes e backups antigos."""
+    colunas_pacientes = {
+        row['name']
+        for row in db.execute("PRAGMA table_info(pacientes)").fetchall()
+    }
+    if 'status' not in colunas_pacientes:
+        db.execute("ALTER TABLE pacientes ADD COLUMN status TEXT NOT NULL DEFAULT 'Ativo'")
+    db.execute(
+        "UPDATE pacientes SET status = 'Ativo' WHERE status IS NULL OR TRIM(status) = ''"
+    )
+    db.execute("CREATE INDEX IF NOT EXISTS idx_pacientes_status ON pacientes(status)")
+    db.commit()
+
+
 def init_db(db_path=None):
     target_path = db_path
     if not target_path:
@@ -90,7 +105,23 @@ def init_db(db_path=None):
     db.execute('PRAGMA foreign_keys = ON;')
     
     with open(config.SCHEMA_PATH, 'r', encoding='utf-8') as f:
-        db.executescript(f.read())
+        schema_sql = f.read()
+
+    # Garante que bancos antigos (sem a coluna status) recebam a coluna antes de criar índices sobre ela
+    tabela_pacientes_existe = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pacientes'"
+    ).fetchone()
+    if tabela_pacientes_existe:
+        colunas_existentes = {
+            row['name']
+            for row in db.execute("PRAGMA table_info(pacientes)").fetchall()
+        }
+        if 'status' not in colunas_existentes:
+            db.execute("ALTER TABLE pacientes ADD COLUMN status TEXT NOT NULL DEFAULT 'Ativo'")
+            db.commit()
+
+    db.executescript(schema_sql)
+    _executar_migracoes(db)
 
     db.close()
 

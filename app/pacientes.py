@@ -9,9 +9,14 @@ from app.sheets_sync import sincronizar_csv_no_banco, sincronizar_google_sheets
 
 bp = Blueprint('pacientes', __name__)
 
+STATUS_OPCOES = ('Ativo', 'Inativo', 'Falecido')
+STATUS_PADRAO = 'Ativo'
+_STATUS_POR_CHAVE = {opcao.casefold(): opcao for opcao in STATUS_OPCOES}
+
 COLUNAS_PLANILHA = [
     ('prontuario_num', 'Prontuário', True),
     ('nome', 'Nome', True),
+    ('status', 'Status', True),
     ('endereco', 'Endereço', True),
     ('responsavel_1', 'Responsável 1', True),
     ('telefone_1', 'Telefone 1', True),
@@ -335,13 +340,20 @@ def _registrar_paciente_excluido(db, paciente):
     )
 
 
+def _validar_status(valor, permitir_vazio_padrao=False):
+    texto = '' if valor is None else str(valor).strip()
+    if not texto:
+        return STATUS_PADRAO if permitir_vazio_padrao else None
+    return _STATUS_POR_CHAVE.get(texto.casefold())
+
+
 @bp.route('/')
 def index():
     consulta = _construir_consulta_pacientes(request.args)
     db = get_db()
 
     query = f"""
-        SELECT id, carimbo_data_hora, prontuario_num, nome, endereco, responsavel_1, telefone_1,
+        SELECT id, carimbo_data_hora, prontuario_num, nome, status, endereco, responsavel_1, telefone_1,
                responsavel_2, telefone_2, telefone_3, dn, identidade, cpf, obs
         {consulta['query_base']}
         ORDER BY {consulta['order_by']}
@@ -353,6 +365,7 @@ def index():
         'pacientes/index.html',
         pacientes=pacientes,
         colunas_planilha=COLUNAS_PLANILHA,
+        status_opcoes=STATUS_OPCOES,
         operadores_filtro=OPERADORES_FILTRO,
         termo=consulta['termo'],
         coluna_filtro=consulta['coluna_filtro'],
@@ -373,25 +386,29 @@ def novo():
             for col in CAMPOS_PLANILHA
         }
         nome = valores_form['nome']
+        status = _validar_status(valores_form.get('status'), permitir_vazio_padrao=True)
         prontuario_num = valores_form['prontuario_num'] or gerar_numero_prontuario(db)
         cpf = valores_form['cpf'] or None
         carimbo_data_hora = datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')
 
         if not nome:
             flash('O nome do assistido é obrigatório.', 'danger')
+        elif status is None:
+            flash('Status inválido. Selecione Ativo, Inativo ou Falecido.', 'danger')
         else:
             try:
                 db.execute(
                     """
                     INSERT INTO pacientes (
-                        carimbo_data_hora, prontuario_num, nome, endereco, responsavel_1, telefone_1,
+                        carimbo_data_hora, prontuario_num, nome, status, endereco, responsavel_1, telefone_1,
                         responsavel_2, telefone_2, telefone_3, dn, identidade, cpf, obs
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         carimbo_data_hora,
                         prontuario_num,
                         nome,
+                        status,
                         valores_form['endereco'],
                         valores_form['responsavel_1'],
                         valores_form['telefone_1'],
@@ -407,7 +424,7 @@ def novo():
                 db.commit()
                 log_audit(
                     'CADASTRO',
-                    f"Novo assistido adicionado: {nome} (Prontuário: {prontuario_num}, CPF: {cpf or '-'})",
+                    f"Novo assistido adicionado: {nome} (Prontuário: {prontuario_num}, Status: {status}, CPF: {cpf or '-'})",
                 )
                 flash(f'Assistido "{nome}" cadastrado com sucesso!', 'success')
                 return redirect(url_for('pacientes.index'))
@@ -426,6 +443,7 @@ def novo():
         'pacientes/novo.html',
         prontuario_sugerido=prontuario_sugerido,
         campos_planilha=CAMPOS_PLANILHA,
+        status_opcoes=STATUS_OPCOES,
         dados=request.form if request.method == 'POST' else {},
     )
 
@@ -446,18 +464,39 @@ def editar(id):
         nome = valores_form['nome']
         prontuario_num = valores_form['prontuario_num']
         cpf = valores_form['cpf'] or None
+        if 'status' in request.form:
+            status = _validar_status(valores_form.get('status'), permitir_vazio_padrao=False)
+        else:
+            status = _validar_status(paciente['status'], permitir_vazio_padrao=True)
 
         if not nome:
             flash('O nome do assistido é obrigatório.', 'danger')
-            return render_template('pacientes/editar.html', paciente={**dict(paciente), **valores_form})
+            return render_template(
+                'pacientes/editar.html',
+                paciente={**dict(paciente), **valores_form},
+                status_opcoes=STATUS_OPCOES,
+            )
 
         if not prontuario_num:
             flash('O número do prontuário é obrigatório (para remover o registro, use o botão Excluir Registro).', 'danger')
-            return render_template('pacientes/editar.html', paciente={**dict(paciente), **valores_form})
+            return render_template(
+                'pacientes/editar.html',
+                paciente={**dict(paciente), **valores_form},
+                status_opcoes=STATUS_OPCOES,
+            )
+
+        if status is None:
+            flash('Status inválido. Selecione Ativo, Inativo ou Falecido.', 'danger')
+            return render_template(
+                'pacientes/editar.html',
+                paciente={**dict(paciente), **valores_form},
+                status_opcoes=STATUS_OPCOES,
+            )
 
         novos_valores = {
             **valores_form,
             'prontuario_num': prontuario_num,
+            'status': status,
             'cpf': cpf,
         }
         mudancas = _descrever_diferencas(paciente, novos_valores, CAMPOS_PLANILHA)
@@ -469,7 +508,7 @@ def editar(id):
             db.execute(
                 """
                 UPDATE pacientes SET
-                    prontuario_num = ?, nome = ?, endereco = ?,
+                    prontuario_num = ?, nome = ?, status = ?, endereco = ?,
                     responsavel_1 = ?, telefone_1 = ?, responsavel_2 = ?, telefone_2 = ?, telefone_3 = ?,
                     dn = ?, identidade = ?, cpf = ?, obs = ?,
                     atualizado_em = CURRENT_TIMESTAMP
@@ -478,6 +517,7 @@ def editar(id):
                 (
                     prontuario_num,
                     nome,
+                    status,
                     valores_form['endereco'],
                     valores_form['responsavel_1'],
                     valores_form['telefone_1'],
@@ -509,9 +549,13 @@ def editar(id):
                 flash('Já existe outro assistido cadastrado com este número de prontuário.', 'danger')
             else:
                 flash(f'Erro ao atualizar cadastro: {e}', 'danger')
-            return render_template('pacientes/editar.html', paciente={**dict(paciente), **valores_form})
+            return render_template(
+                'pacientes/editar.html',
+                paciente={**dict(paciente), **valores_form},
+                status_opcoes=STATUS_OPCOES,
+            )
 
-    return render_template('pacientes/editar.html', paciente=paciente)
+    return render_template('pacientes/editar.html', paciente=paciente, status_opcoes=STATUS_OPCOES)
 
 
 @bp.route('/<int:id>/excluir', methods=('POST',))
@@ -617,7 +661,16 @@ def editar_lote():
                 if col == 'nome' and not val_str:
                     db.rollback()
                     return jsonify({'ok': False, 'erro': 'O nome do assistido não pode ficar vazio.'}), 400
-                if col == 'cpf':
+                if col == 'status':
+                    status_norm = _validar_status(val_str, permitir_vazio_padrao=False)
+                    if status_norm is None:
+                        db.rollback()
+                        return jsonify({
+                            'ok': False,
+                            'erro': 'Status inválido. Use: Ativo, Inativo ou Falecido.',
+                        }), 400
+                    campos_normalizados[col] = status_norm
+                elif col == 'cpf':
                     campos_normalizados[col] = val_str or None
                 else:
                     campos_normalizados[col] = val_str

@@ -10,6 +10,7 @@ _CAMPOS_PACIENTE = (
     'carimbo_data_hora',
     'prontuario_num',
     'nome',
+    'status',
     'endereco',
     'responsavel_1',
     'telefone_1',
@@ -21,6 +22,15 @@ _CAMPOS_PACIENTE = (
     'cpf',
     'obs',
 )
+
+_STATUS_PADRAO = 'Ativo'
+_MAPA_STATUS_VALIDOS = {
+    'ativo': 'Ativo',
+    'inativo': 'Inativo',
+    'falecido': 'Falecido',
+    'falecida': 'Falecido',
+    'obito': 'Falecido',
+}
 
 _CAMPOS_UNICOS = {'prontuario_num', 'cpf'}
 
@@ -44,6 +54,11 @@ _ALIASES_EXATOS = {
     'nome do paciente': 'nome',
     'assistido': 'nome',
     'paciente': 'nome',
+    'status': 'status',
+    'situacao': 'status',
+    'situacao atual': 'status',
+    'status assistido': 'status',
+    'status paciente': 'status',
     'endereco': 'endereco',
     'logradouro': 'endereco',
     'rua': 'endereco',
@@ -166,6 +181,8 @@ def _inferir_campo_por_heuristica(norm):
         return 'endereco'
     if 'obs' in norm:
         return 'obs'
+    if 'status' in palavras or 'situacao' in palavras:
+        return 'status'
     if 'nome' in palavras and not any(k in norm for k in ('mae', 'pai', 'resp', 'cuidador', 'acompanhante')):
         return 'nome'
     if ('data' in norm or 'criado' in norm or 'atualiz' in norm or 'cadastro' in norm) and not any(
@@ -198,6 +215,13 @@ def _mapear_cabecalhos(cabecalhos):
     return mapeamento
 
 
+def _normalizar_status(valor):
+    norm = _normalizar_texto(valor)
+    if not norm:
+        return _STATUS_PADRAO
+    return _MAPA_STATUS_VALIDOS.get(norm, _STATUS_PADRAO)
+
+
 def _normalizar_linha(linha, mapeamento):
     """Extrai os campos mapeados preservando os textos originais da planilha."""
     dados = {}
@@ -207,6 +231,8 @@ def _normalizar_linha(linha, mapeamento):
             dados[campo] = _normalizar_cpf(bruto)
         elif campo == 'prontuario_num':
             dados[campo] = bruto or None
+        elif campo == 'status':
+            dados[campo] = _normalizar_status(bruto)
         else:
             dados[campo] = bruto
     return dados
@@ -277,11 +303,12 @@ def _buscar_paciente_existente(db, dados):
 
 
 def _inserir_paciente(db, dados):
-    """Insere novo paciente com as 13 colunas reais e prontuário único."""
+    """Insere novo paciente com as colunas reais da planilha e prontuário único."""
     registro = dict(dados)
 
     if not registro.get('prontuario_num'):
         registro['prontuario_num'] = _gerar_numero_prontuario(db)
+    registro['status'] = _normalizar_status(registro.get('status'))
 
     colunas = []
     valores = []
